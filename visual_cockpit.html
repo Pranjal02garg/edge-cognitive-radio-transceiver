@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Tactical SDR Cognitive Transceiver // Telemetry & Link Controller</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; background: #080c14; color: #cbd5e1; font-size: 12px; padding: 14px; min-height: 100vh; }
+    .container { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    .card { background: #0f172a; border: 1px solid #1e293b; border-radius: 6px; padding: 12px; }
+    .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1e293b; padding-bottom: 10px; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-icon { width: 32px; height: 32px; background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 4px; display: flex; align-items: center; justify-content: center; font-weight: bold; color: #38bdf8; font-size: 11px; }
+    .tag { font-size: 10px; font-weight: bold; padding: 2px 6px; border-radius: 3px; }
+    .tag-green { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); }
+    .grid-controls { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; align-items: center; }
+    .btn-group { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 4px; }
+    .btn { background: #070b14; border: 1px solid #334155; color: #94a3b8; padding: 6px; border-radius: 4px; font-family: inherit; font-size: 11px; font-weight: bold; cursor: pointer; text-align: center; }
+    .btn.active-tx { background: rgba(2, 132, 199, 0.25); border-color: #0284c7; color: #38bdf8; }
+    .btn.active-em { background: rgba(225, 29, 72, 0.25); border-color: #e11d48; color: #fb7185; }
+    .btn.active-sb { background: rgba(51, 65, 85, 0.5); border-color: #64748b; color: #e2e8f0; }
+    .btn.active-sc { background: rgba(168, 85, 247, 0.25); border-color: #a855f7; color: #c084fc; }
+    .btn:hover { opacity: 0.9; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .scope-box { background: #070b14; border: 1px solid #1e293b; border-radius: 6px; padding: 8px; position: relative; }
+    .scope-header { display: flex; justify-content: space-between; font-size: 10px; color: #64748b; margin-bottom: 6px; border-bottom: 1px solid #1e293b; padding-bottom: 4px; }
+    .scope-footer { display: flex; justify-content: space-between; font-size: 10px; color: #64748b; margin-top: 6px; border-top: 1px solid #1e293b; padding-top: 4px; }
+    .bar-bg { width: 100%; height: 6px; background: #1e293b; border-radius: 3px; overflow: hidden; margin-top: 3px; }
+    .bar-fill { height: 100%; border-radius: 3px; transition: width 0.3s; }
+    .mcs-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 8px; }
+    .mcs-card { background: #070b14; border: 1px solid #1e293b; border-radius: 4px; padding: 8px; text-align: center; opacity: 0.45; transition: all 0.2s; }
+    .mcs-card.active { border-color: #10b981; background: rgba(16, 185, 129, 0.15); opacity: 1; transform: scale(1.02); }
+    .telemetry-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; border-top: 1px solid #1e293b; padding-top: 8px; font-size: 11px; }
+    .metric-pill { background: #070b14; border: 1px solid #1e293b; border-radius: 4px; padding: 6px 10px; display: flex; justify-content: space-between; }
+    input[type=range] { accent-color: #38bdf8; cursor: pointer; width: 100%; height: 4px; background: #1e293b; border-radius: 2px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    
+    <!-- Top System Header -->
+    <header class="header">
+      <div class="brand">
+        <div class="brand-icon">SDR</div>
+        <div>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <strong style="color: #f8fafc; font-size: 14px; letter-spacing: 0.05em;">TACTICAL COGNITIVE TRANSCEIVER TELEMETRY</strong>
+            <span class="tag tag-green">ONLINE // DUPLEX</span>
+          </div>
+          <div style="font-size: 10px; color: #64748b; margin-top: 2px;">CARRIER: 2.412 GHz | BANDWIDTH: 20 MHz | DSP CORE: INT8 ACCELERATED</div>
+        </div>
+      </div>
+      <div style="display: flex; gap: 16px; font-size: 11px; color: #64748b;">
+        <div>RX SENS: <strong style="color: #e2e8f0;">-98.5 dBm</strong></div>
+        <div>SAMPLE RATE: <strong style="color: #38bdf8;">4.0 Msps</strong></div>
+        <div>POLICY: <strong style="color: #34d399;">CLOSED-LOOP AMC</strong></div>
+      </div>
+    </header>
+
+    <!-- Operational Controls -->
+    <section class="card">
+      <div class="grid-controls">
+        <!-- PTT Uplink Trigger -->
+        <div>
+          <div style="display: flex; justify-content: space-between; font-size: 10px; color: #64748b; font-weight: bold;">
+            <span>UPLINK VOICE / PTT COMMAND</span>
+            <span id="pttStatus" style="color: #38bdf8;">MODE: TRANSMIT</span>
+          </div>
+          <div class="btn-group">
+            <button onclick="setCmd('TRANSMIT')" id="btn-tx" class="btn active-tx">TRANSMIT</button>
+            <button onclick="setCmd('EMERGENCY')" id="btn-em" class="btn">PRIORITY</button>
+            <button onclick="setCmd('STANDBY')" id="btn-sb" class="btn">STANDBY</button>
+            <button onclick="setCmd('SCAN')" id="btn-sc" class="btn">SPECTRUM</button>
+          </div>
+        </div>
+
+        <!-- Range Slider -->
+        <div>
+          <div style="display: flex; justify-content: space-between; font-size: 10px; color: #64748b; font-weight: bold; margin-bottom: 4px;">
+            <span>RANGE VECTOR:</span>
+            <span id="rangeLabel" style="color: #38bdf8; font-weight: bold;">75.0 m</span>
+          </div>
+          <input type="range" id="rangeInput" min="15" max="250" value="75" oninput="onRangeChange(this.value)">
+        </div>
+
+        <!-- Mobility & Obstacle -->
+        <div style="display: flex; flex-direction: column; gap: 6px;">
+          <button onclick="toggleMotion()" id="motionBtn" class="btn" style="background: #1e293b; color: #f1f5f9; padding: 6px;">
+            <span id="motionIcon">▶</span> <span id="motionText">START NODE MOBILITY</span>
+          </button>
+          <button onclick="toggleObstacle()" id="obsBtn" class="btn" style="background: rgba(245, 158, 11, 0.15); border-color: #b45309; color: #fbbf24; padding: 4px;">
+            NLOS SHADOWING [ON]
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Vector Radar Mobility & Ray-Tracing Map -->
+    <section class="card" style="padding: 8px;">
+      <div style="display: flex; justify-content: space-between; font-size: 10px; color: #64748b; margin-bottom: 6px; padding: 0 4px;">
+        <span style="font-weight: bold; color: #94a3b8;">SPATIAL RAY-TRACING & PROPAGATION ARENA</span>
+        <div style="display: flex; gap: 16px;">
+          <span>TX PWR: <strong style="color: #e2e8f0;">18.0 dBm</strong></span>
+          <span>PROPAGATION: <strong id="propModel" style="color: #f59e0b;">RAYLEIGH FADING (NLOS)</strong></span>
+          <span>DOPPLER: <strong style="color: #38bdf8;">12.4 Hz</strong></span>
+        </div>
+      </div>
+      <div style="width: 100%; height: 140px; background: #070b14; border: 1px solid #1e293b; border-radius: 4px; overflow: hidden; position: relative;">
+        <canvas id="arenaCanvas" style="width: 100%; height: 100%; display: block;"></canvas>
+      </div>
+    </section>
+
+    <!-- Instrument Trio -->
+    <div class="grid-3">
+      <!-- Demodulator Scope -->
+      <div class="scope-box">
+        <div class="scope-header">
+          <span>I/Q DEMODULATOR SCOPE</span>
+          <span id="constModBadge" style="color: #38bdf8; font-weight: bold;">16-QAM</span>
+        </div>
+        <canvas id="iqCanvas" width="220" height="150" style="display: block; margin: 0 auto;"></canvas>
+        <div class="scope-footer">
+          <span>CLASSIFIER: <strong id="modReadout" style="color: #f8fafc;">16-QAM</strong></span>
+          <span id="evmScopeLabel" style="color: #38bdf8;">EVM: 4.8% RMS</span>
+        </div>
+      </div>
+
+      <!-- Acoustic Spectral Waterfall -->
+      <div class="scope-box">
+        <div class="scope-header">
+          <span>ACOUSTIC SPECTRAL WATERFALL</span>
+          <span id="specLabel" style="color: #c084fc; font-weight: bold;">"TRANSMIT"</span>
+        </div>
+        <canvas id="specCanvas" width="220" height="150" style="display: block; margin: 0 auto;"></canvas>
+        <div class="scope-footer">
+          <span>DECODED INTENT: <strong id="intentReadout" style="color: #c084fc;">TRANSMIT</strong></span>
+          <span>PRIORITY: <strong id="priorityReadout" style="color: #38bdf8;">NORMAL</strong></span>
+        </div>
+      </div>
+
+      <!-- CSI & SNR Estimator -->
+      <div class="scope-box" style="display: flex; flex-direction: column; justify-content: space-between;">
+        <div>
+          <div class="scope-header">
+            <span>CSI & SNR ESTIMATOR</span>
+            <span style="color: #34d399; font-weight: bold;">R²=0.92</span>
+          </div>
+          <div style="margin: 8px 0;">
+            <div style="display: flex; justify-content: space-between; font-size: 11px;">
+              <span>PREDICTED SNR:</span>
+              <strong id="predSNRText" style="color: #34d399;">18.4 dB</strong>
+            </div>
+            <div class="bar-bg"><div id="snrBar" class="bar-fill" style="width: 72%; background: #10b981;"></div></div>
+          </div>
+          <div style="margin: 8px 0;">
+            <div style="display: flex; justify-content: space-between; font-size: 11px;">
+              <span>PATH LOSS:</span>
+              <strong id="plText" style="color: #cbd5e1;">-76.2 dB</strong>
+            </div>
+            <div class="bar-bg"><div class="bar-fill" style="width: 65%; background: #f59e0b;"></div></div>
+          </div>
+        </div>
+        <div class="scope-footer">
+          <span>LINK MARGIN: <strong id="marginVal" style="color: #34d399;">+6.4 dB</strong></span>
+          <span>INSTANT SNR: <strong id="instantSNR" style="color: #f8fafc;">19.1 dB</strong></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- AMC Mode Engine -->
+    <section class="card">
+      <div style="display: flex; justify-content: space-between; font-size: 11px; border-bottom: 1px solid #1e293b; padding-bottom: 6px;">
+        <span style="font-weight: bold; color: #f8fafc;">ADAPTIVE MODULATION & CODING (AMC) ENGINE</span>
+        <span id="linkBanner" style="color: #34d399; font-weight: bold;">LINK STATUS: MCS-3 ACTIVE // ZERO PACKET LOSS</span>
+      </div>
+
+      <div class="mcs-grid">
+        <div id="mcs-0" class="mcs-card">
+          <div style="font-size: 10px; color: #64748b;">MCS-0 // STANDBY</div>
+          <div style="font-size: 16px; font-weight: bold; color: #94a3b8; margin: 2px 0;">0.0 Mbps</div>
+          <div style="font-size: 9px; color: #64748b;">TX: 0 dBm</div>
+        </div>
+        <div id="mcs-1" class="mcs-card">
+          <div style="font-size: 10px; color: #64748b;">MCS-1 // BPSK</div>
+          <div style="font-size: 16px; font-weight: bold; color: #38bdf8; margin: 2px 0;">2.0 Mbps</div>
+          <div style="font-size: 9px; color: #64748b;">REQ: 0.0 dB</div>
+        </div>
+        <div id="mcs-2" class="mcs-card">
+          <div style="font-size: 10px; color: #64748b;">MCS-2 // QPSK</div>
+          <div style="font-size: 16px; font-weight: bold; color: #34d399; margin: 2px 0;">6.0 Mbps</div>
+          <div style="font-size: 9px; color: #64748b;">REQ: 6.0 dB</div>
+        </div>
+        <div id="mcs-3" class="mcs-card active">
+          <div style="font-size: 10px; color: #64748b;">MCS-3 // 16-QAM</div>
+          <div style="font-size: 16px; font-weight: bold; color: #fbbf24; margin: 2px 0;">16.0 Mbps</div>
+          <div style="font-size: 9px; color: #64748b;">REQ: 12.0 dB</div>
+        </div>
+        <div id="mcs-4" class="mcs-card">
+          <div style="font-size: 10px; color: #64748b;">MCS-4 // 64-QAM</div>
+          <div style="font-size: 16px; font-weight: bold; color: #c084fc; margin: 2px 0;">32.0 Mbps</div>
+          <div style="font-size: 9px; color: #64748b;">REQ: 18.0 dB</div>
+        </div>
+      </div>
+
+      <div class="telemetry-row">
+        <div class="metric-pill"><span>BUFFER:</span> <strong id="queueVal" style="color: #f8fafc;">18 pkts</strong></div>
+        <div class="metric-pill"><span>PHY DATA RATE:</span> <strong id="rateVal" style="color: #34d399;">16.0 Mbps</strong></div>
+        <div class="metric-pill"><span>FRAME ERROR RATE:</span> <strong id="ferVal" style="color: #f8fafc;">0.00%</strong></div>
+        <div class="metric-pill"><span>FADE MARGIN:</span> <strong id="fadeMargin" style="color: #34d399;">+6.4 dB</strong></div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    let simState = {
+      range: 75.0,
+      command: "TRANSMIT",
+      obstacle: true,
+      moving: false,
+      waveAngle: 0,
+      predSNR: 18.4,
+      trueSNR: 19.1,
+      pathLoss: -76.2,
+      activeMCS: 3,
+      mcsName: "16-QAM",
+      throughput: 16.0
+    };
+
+    const arenaCanvas = document.getElementById('arenaCanvas');
+    const arenaCtx = arenaCanvas.getContext('2d');
+    const iqCanvas = document.getElementById('iqCanvas');
+    const iqCtx = iqCanvas.getContext('2d');
+    const specCanvas = document.getElementById('specCanvas');
+    const specCtx = specCanvas.getContext('2d');
+
+    function resizeArena() {
+      arenaCanvas.width = arenaCanvas.parentElement.clientWidth;
+      arenaCanvas.height = arenaCanvas.parentElement.clientHeight;
+    }
+    window.addEventListener('resize', resizeArena);
+    resizeArena();
+
+    function setCmd(cmd) {
+      simState.command = cmd;
+      ['tx', 'em', 'sb', 'sc'].forEach(c => {
+        document.getElementById('btn-' + c).className = 'btn';
+      });
+      if (cmd === 'TRANSMIT') {
+        document.getElementById('btn-tx').className = 'btn active-tx';
+        document.getElementById('pttStatus').innerText = 'MODE: TRANSMIT';
+      } else if (cmd === 'EMERGENCY') {
+        document.getElementById('btn-em').className = 'btn active-em';
+        document.getElementById('pttStatus').innerText = 'MODE: PRIORITY';
+      } else if (cmd === 'STANDBY') {
+        document.getElementById('btn-sb').className = 'btn active-sb';
+        document.getElementById('pttStatus').innerText = 'MODE: STANDBY';
+      } else {
+        document.getElementById('btn-sc').className = 'btn active-sc';
+        document.getElementById('pttStatus').innerText = 'MODE: SPECTRUM';
+      }
+
+      document.getElementById('intentReadout').innerText = cmd;
+      document.getElementById('specLabel').innerText = '"' + cmd + '"';
+      const isEmer = (cmd === 'EMERGENCY');
+      document.getElementById('priorityReadout').innerText = isEmer ? 'CRITICAL HIGH' : (cmd === 'STANDBY' ? 'IDLE' : 'NORMAL');
+      document.getElementById('priorityReadout').style.color = isEmer ? '#f43f5e' : (cmd === 'STANDBY' ? '#94a3b8' : '#38bdf8');
+      computeTelemetry();
+    }
+
+    function onRangeChange(val) {
+      simState.range = parseFloat(val);
+      document.getElementById('rangeLabel').innerText = parseFloat(val).toFixed(1) + ' m';
+      computeTelemetry();
+    }
+
+    function toggleObstacle() {
+      simState.obstacle = !simState.obstacle;
+      const btn = document.getElementById('obsBtn');
+      if (simState.obstacle) {
+        btn.innerText = 'NLOS SHADOWING [ON]';
+        btn.style.color = '#fbbf24';
+        document.getElementById('propModel').innerText = 'RAYLEIGH FADING (NLOS)';
+        document.getElementById('propModel').style.color = '#f59e0b';
+      } else {
+        btn.innerText = 'LOS FREE-SPACE [ON]';
+        btn.style.color = '#34d399';
+        document.getElementById('propModel').innerText = 'RICIAN LINE-OF-SIGHT';
+        document.getElementById('propModel').style.color = '#10b981';
+      }
+      computeTelemetry();
+    }
+
+    function toggleMotion() {
+      simState.moving = !simState.moving;
+      const btn = document.getElementById('motionBtn');
+      const text = document.getElementById('motionText');
+      const icon = document.getElementById('motionIcon');
+      if (simState.moving) {
+        btn.style.background = 'rgba(225, 29, 72, 0.3)';
+        btn.style.borderColor = '#e11d48';
+        text.innerText = 'HALT NODE MOBILITY';
+        icon.innerText = '⏸';
+      } else {
+        btn.style.background = '#1e293b';
+        btn.style.borderColor = '#334155';
+        text.innerText = 'START NODE MOBILITY';
+        icon.innerText = '▶';
+      }
+    }
+
+    function computeTelemetry() {
+      const d = simState.range;
+      const ple = simState.obstacle ? 3.4 : 2.5;
+      const pl0 = 40.0;
+      const pathLoss = pl0 + 10.0 * ple * Math.log10(Math.max(1, d / 2.0));
+      simState.pathLoss = -pathLoss;
+
+      const fastFading = (Math.sin(d * 0.4) * 4.5) + (Math.cos(d * 0.8) * 3.0);
+      const trueSNR = (18.0 + 3.0 + 2.15) - pathLoss + 101.0 + (simState.obstacle ? fastFading : Math.abs(fastFading)*0.4);
+      simState.trueSNR = trueSNR;
+
+      const predSNR = (18.0 + 5.15) - (pl0 + 10.0 * (simState.obstacle ? 3.35 : 2.6) * Math.log10(Math.max(1, d / 2.0))) + 101.0;
+      simState.predSNR = predSNR;
+
+      document.getElementById('predSNRText').innerText = predSNR.toFixed(1) + ' dB';
+      document.getElementById('instantSNR').innerText = trueSNR.toFixed(1) + ' dB';
+      document.getElementById('plText').innerText = (-pathLoss).toFixed(1) + ' dB';
+
+      const snrPct = Math.min(100, Math.max(0, (predSNR / 30.0) * 100));
+      document.getElementById('snrBar').style.width = snrPct + '%';
+      document.getElementById('snrBar').style.background = predSNR > 15 ? '#10b981' : (predSNR > 6 ? '#f59e0b' : '#ef4444');
+
+      let mcsIdx = 0, mcsName = "STANDBY", rate = 0.0, reqSNR = 0.0;
+      const isEmer = (simState.command === 'EMERGENCY');
+
+      if (simState.command === 'STANDBY') {
+        mcsIdx = 0; mcsName = "STANDBY"; rate = 0.0; reqSNR = -99.0;
+      } else if (predSNR >= 18.0) {
+        mcsIdx = 4; mcsName = "64-QAM"; rate = 32.0; reqSNR = 18.0;
+      } else if (predSNR >= 12.0) {
+        mcsIdx = 3; mcsName = "16-QAM"; rate = 16.0; reqSNR = 12.0;
+      } else if (predSNR >= 6.0) {
+        mcsIdx = 2; mcsName = "QPSK"; rate = 6.0; reqSNR = 6.0;
+      } else if (predSNR >= 0.0) {
+        mcsIdx = 1; mcsName = "BPSK"; rate = 2.0; reqSNR = 0.0;
+      } else {
+        mcsIdx = 0; mcsName = "STANDBY"; rate = 0.0; reqSNR = -99.0;
+      }
+
+      simState.activeMCS = mcsIdx;
+      simState.mcsName = mcsName;
+      simState.throughput = rate;
+
+      for (let i = 0; i <= 4; i++) {
+        document.getElementById('mcs-' + i).className = 'mcs-card' + (i === mcsIdx ? ' active' : '');
+      }
+
+      const margin = trueSNR - reqSNR;
+      const marginEl = document.getElementById('marginVal');
+      const banner = document.getElementById('linkBanner');
+      const evmScope = document.getElementById('evmScopeLabel');
+
+      const evm = Math.max(2.1, (28.0 - trueSNR) * 0.85).toFixed(1);
+      evmScope.innerText = `EVM: ${evm}% RMS`;
+
+      if (mcsIdx === 0) {
+        banner.style.color = '#94a3b8';
+        banner.innerText = 'LINK STATUS: STANDBY // CARRIER SENSE ONLY';
+        marginEl.style.color = '#94a3b8';
+        document.getElementById('ferVal').innerText = '0.00%';
+      } else if (margin >= 0) {
+        banner.style.color = '#34d399';
+        banner.innerText = `LINK STATUS: MCS-${mcsIdx} (${mcsName}) ACTIVE // FER: 0.00%`;
+        marginEl.style.color = '#34d399';
+        document.getElementById('ferVal').innerText = '0.00%';
+      } else {
+        banner.style.color = '#f87171';
+        banner.innerText = `LINK STATUS: FADING OUTAGE (MARGIN NEGATIVE: ${margin.toFixed(1)} dB)`;
+        marginEl.style.color = '#f87171';
+        document.getElementById('ferVal').innerText = '48.2%';
+      }
+
+      document.getElementById('marginVal').innerText = (margin >= 0 ? '+' : '') + margin.toFixed(1) + ' dB';
+      document.getElementById('fadeMargin').innerText = (margin >= 0 ? '+' : '') + margin.toFixed(1) + ' dB';
+      document.getElementById('fadeMargin').style.color = margin >= 0 ? '#34d399' : '#f87171';
+      document.getElementById('rateVal').innerText = rate.toFixed(1) + ' Mbps';
+      document.getElementById('queueVal').innerText = Math.max(4, 30 - rate + (isEmer ? 16 : 0)) + ' pkts';
+
+      const modDisp = (mcsIdx === 0) ? "QPSK" : mcsName;
+      document.getElementById('constModBadge').innerText = modDisp;
+      document.getElementById('modReadout').innerText = modDisp;
+    }
+
+    function render() {
+      simState.waveAngle = (simState.waveAngle + 1.2) % 60;
+      if (simState.moving) {
+        simState.range += 0.7;
+        if (simState.range > 240) simState.range = 25;
+        document.getElementById('rangeInput').value = simState.range;
+        document.getElementById('rangeLabel').innerText = simState.range.toFixed(1) + ' m';
+        computeTelemetry();
+      }
+
+      drawArena();
+      drawConstellation();
+      drawSpectrogram();
+
+      requestAnimationFrame(render);
+    }
+
+    function drawArena() {
+      const w = arenaCanvas.width, h = arenaCanvas.height;
+      arenaCtx.clearRect(0, 0, w, h);
+
+      arenaCtx.strokeStyle = '#1e293b'; arenaCtx.lineWidth = 1;
+      for (let x = 0; x < w; x += 40) {
+        arenaCtx.beginPath(); arenaCtx.moveTo(x, 0); arenaCtx.lineTo(x, h); arenaCtx.stroke();
+      }
+      for (let y = 0; y < h; y += 40) {
+        arenaCtx.beginPath(); arenaCtx.moveTo(0, y); arenaCtx.lineTo(w, y); arenaCtx.stroke();
+      }
+
+      const txX = 65, txY = h / 2;
+      for (let r = (simState.waveAngle % 30); r < w; r += 30) {
+        arenaCtx.beginPath();
+        arenaCtx.arc(txX, txY, r, -Math.PI / 3.2, Math.PI / 3.2);
+        const alpha = Math.max(0, 1.0 - r / (w * 0.8));
+        arenaCtx.strokeStyle = (simState.trueSNR < 6) ? `rgba(244, 63, 94, ${alpha * 0.35})` : `rgba(56, 189, 248, ${alpha * 0.35})`;
+        arenaCtx.lineWidth = 1.4;
+        arenaCtx.stroke();
+      }
+
+      arenaCtx.fillStyle = '#38bdf8';
+      arenaCtx.beginPath(); arenaCtx.arc(txX, txY, 7, 0, Math.PI * 2); arenaCtx.fill();
+      arenaCtx.fillStyle = '#cbd5e1'; arenaCtx.font = '10px monospace';
+      arenaCtx.fillText('BASE STATION TX', txX - 45, txY - 12);
+
+      if (simState.obstacle) {
+        const obsX = w * 0.45, obsY = h * 0.18, obsW = 55, obsH = h * 0.64;
+        arenaCtx.fillStyle = '#1e293b';
+        arenaCtx.fillRect(obsX, obsY, obsW, obsH);
+        arenaCtx.strokeStyle = '#475569';
+        arenaCtx.strokeRect(obsX, obsY, obsW, obsH);
+
+        arenaCtx.fillStyle = '#334155';
+        for (let bx = obsX + 8; bx < obsX + obsW - 10; bx += 14) {
+          for (let by = obsY + 10; by < obsY + obsH - 10; by += 18) {
+            arenaCtx.fillRect(bx, by, 8, 10);
+          }
+        }
+        arenaCtx.fillStyle = '#f59e0b'; arenaCtx.font = '9px monospace';
+        arenaCtx.fillText('OBSTACLE (NLOS)', obsX - 8, obsY - 5);
+      }
+
+      const maxDistX = w - 80;
+      const rxX = txX + (simState.range / 250.0) * (maxDistX - txX);
+      const rxY = txY + Math.sin(simState.range * 0.05) * 25;
+
+      arenaCtx.beginPath();
+      arenaCtx.moveTo(txX, txY); arenaCtx.lineTo(rxX, rxY);
+      arenaCtx.setLineDash([4, 4]);
+      if (simState.trueSNR >= 12) arenaCtx.strokeStyle = 'rgba(34, 197, 94, 0.75)';
+      else if (simState.trueSNR >= 6) arenaCtx.strokeStyle = 'rgba(245, 158, 11, 0.75)';
+      else arenaCtx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
+      arenaCtx.lineWidth = 1.8;
+      arenaCtx.stroke();
+      arenaCtx.setLineDash([]);
+
+      const isEmer = (simState.command === 'EMERGENCY');
+      arenaCtx.fillStyle = isEmer ? '#f43f5e' : '#10b981';
+      arenaCtx.beginPath(); arenaCtx.arc(rxX, rxY, 8, 0, Math.PI * 2); arenaCtx.fill();
+      arenaCtx.strokeStyle = '#ffffff'; arenaCtx.lineWidth = 1.5; arenaCtx.stroke();
+
+      arenaCtx.fillStyle = '#cbd5e1'; arenaCtx.font = '10px monospace';
+      arenaCtx.fillText(`TRANSCEIVER RX [${simState.range.toFixed(1)}m]`, rxX - 45, rxY + 20);
+    }
+
+    function drawConstellation() {
+      const w = iqCanvas.width, h = iqCanvas.height;
+      const cx = w / 2, cy = h / 2, scale = 48;
+      iqCtx.clearRect(0, 0, w, h);
+
+      iqCtx.strokeStyle = '#1e293b'; iqCtx.lineWidth = 1;
+      iqCtx.beginPath(); iqCtx.moveTo(0, cy); iqCtx.lineTo(w, cy); iqCtx.moveTo(cx, 0); iqCtx.lineTo(cx, h); iqCtx.stroke();
+      iqCtx.beginPath(); iqCtx.arc(cx, cy, scale, 0, Math.PI * 2); iqCtx.stroke();
+
+      let pts = [];
+      const m = simState.mcsName;
+      if (m === "BPSK") pts = [[-1, 0], [1, 0]];
+      else if (m === "QPSK" || m === "STANDBY") pts = [[-0.707, -0.707], [-0.707, 0.707], [0.707, -0.707], [0.707, 0.707]];
+      else if (m === "16-QAM") {
+        for (let r of [-0.94, -0.31, 0.31, 0.94]) for (let c of [-0.94, -0.31, 0.31, 0.94]) pts.push([r, c]);
+      } else {
+        for (let r of [-1, -0.71, -0.42, -0.14, 0.14, 0.42, 0.71, 1]) for (let c of [-1, -0.71, -0.42, -0.14, 0.14, 0.42, 0.71, 1]) pts.push([r, c]);
+      }
+
+      const noise = Math.max(0.04, 0.62 - (simState.trueSNR / 36.0));
+      iqCtx.fillStyle = (simState.trueSNR >= 12) ? '#38bdf8' : (simState.trueSNR >= 6 ? '#f59e0b' : '#f43f5e');
+      const dots = (m === "64-QAM") ? 2 : (m === "16-QAM" ? 4 : 8);
+
+      pts.forEach(p => {
+        for (let i = 0; i < dots; i++) {
+          const nx = (Math.random() - 0.5) * noise * 2.2;
+          const ny = (Math.random() - 0.5) * noise * 2.2;
+          iqCtx.beginPath();
+          iqCtx.arc(cx + (p[0] + nx) * scale, cy - (p[1] + ny) * scale, 1.6, 0, Math.PI * 2);
+          iqCtx.fill();
+        }
+      });
+    }
+
+    let specHistory = [];
+    function drawSpectrogram() {
+      const w = specCanvas.width, h = specCanvas.height;
+      specCtx.clearRect(0, 0, w, h);
+
+      const numBins = 18;
+      let slice = new Array(numBins).fill(0);
+      const t = Date.now() * 0.005;
+
+      if (simState.command === "EMERGENCY") {
+        for (let i = 0; i < numBins; i++) {
+          slice[i] = Math.sin(t * 3 + i * 0.7) * 0.4 + (i > 10 ? 0.6 : 0.2) + Math.random() * 0.15;
+        }
+      } else if (simState.command === "TRANSMIT") {
+        for (let i = 0; i < numBins; i++) {
+          slice[i] = Math.sin(t * 2 + i * 0.4) * 0.35 + (i >= 4 && i <= 12 ? 0.55 : 0.15) + Math.random() * 0.1;
+        }
+      } else if (simState.command === "SCAN") {
+        for (let i = 0; i < numBins; i++) {
+          slice[i] = Math.sin(t * 5 + i * 1.2) * 0.4 + 0.3 + Math.random() * 0.2;
+        }
+      } else {
+        for (let i = 0; i < numBins; i++) slice[i] = 0.05 + Math.random() * 0.08;
+      }
+
+      specHistory.push(slice);
+      if (specHistory.length > 55) specHistory.shift();
+
+      const colW = w / 55;
+      const binH = (h - 35) / numBins;
+
+      for (let col = 0; col < specHistory.length; col++) {
+        const energies = specHistory[col];
+        for (let bin = 0; bin < numBins; bin++) {
+          const val = Math.max(0, Math.min(1, energies[bin]));
+          const r = Math.floor(val * 255);
+          const g = Math.floor(Math.sin(val * Math.PI) * 220);
+          const b = Math.floor((1 - val) * 220);
+          specCtx.fillStyle = `rgb(${r},${g},${b})`;
+          specCtx.fillRect(col * colW, h - 35 - (bin + 1) * binH, colW + 0.8, binH + 0.8);
+        }
+      }
+
+      specCtx.strokeStyle = (simState.command === 'EMERGENCY') ? '#f43f5e' : '#a855f7';
+      specCtx.lineWidth = 1.4;
+      specCtx.beginPath();
+      const waveY = h - 16;
+      for (let x = 0; x < w; x++) {
+        const amp = (simState.command === 'STANDBY') ? 2 : (simState.command === 'EMERGENCY' ? 12 : 7);
+        const y = waveY + Math.sin(x * 0.15 + t * 4) * Math.sin(x * 0.05) * amp;
+        if (x === 0) specCtx.moveTo(x, y); else specCtx.lineTo(x, y);
+      }
+      specCtx.stroke();
+    }
+
+    setCmd('TRANSMIT');
+    computeTelemetry();
+    render();
+  </script>
+</body>
+</html>
